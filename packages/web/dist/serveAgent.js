@@ -1,0 +1,12 @@
+export function serveAgent(config) {
+    return {
+        GET: () => {
+            return new Response(JSON.stringify(config, null, 2), {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Access-Control-Allow-Origin': '*',
+                },
+            });
+        },
+    };
+}
