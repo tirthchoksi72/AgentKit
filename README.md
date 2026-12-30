@@ -2,184 +2,106 @@
 
 **Make websites agent-readable, not just human-readable.**
 
-`agentkit` is a lightweight JavaScript toolkit that allows websites to expose authoritative, structured, machine-readable truth for AI agents — without scraping HTML, gaming SEO, or parsing UI.
+`agentkit` is a tiny TypeScript toolkit. It lets a website publish one authoritative, machine-readable description of itself at `/.well-known/agent.json`, and lets AI agents fetch that description instead of scraping HTML and guessing.
 
-> This is not another SEO or schema library.
-> This is an Agent Interface Layer for the modern web.
+## Why
 
-## Why agentkit?
-
-### Problem today
-
-**AI agents:**
-* Scrape HTML
-* Guess intent
-* Hallucinate outdated or unavailable information
-
-**Websites:**
-* Are built for humans and search engines
-* Do not expose canonical, machine-readable truth
-
-### Result
-Agents waste tokens, make wrong assumptions, and misrepresent websites.
-
-**agentkit fixes this gap.**
-
-## Core idea
-
-Every website should expose one deterministic endpoint that answers:
-* Who are you?
-* What information is authoritative?
-* What constraints exist?
-* Where is the structured truth?
-
-### Canonical discovery endpoint
-`/.well-known/agent.json`
-
-Agents fetch this first. Search and scraping become fallbacks, not defaults.
+AI agents today scrape pages, guess intent, and end up repeating outdated or wrong information. Websites are built for humans and search engines, and they don't expose a canonical "this is the truth about us" endpoint. `agentkit` adds one: a deterministic JSON document that agents read first, with scraping as the fallback.
 
 ## Packages
 
-This project publishes two npm packages:
+An npm workspaces monorepo with two packages:
 
-* **`agentkit-web`**: For website owners to expose agent-readable data.
-* **`agentkit-agent`**: For AI agents to consume that data safely.
+| Package | Path | For | Exports |
+|---|---|---|---|
+| `agentkit-web` | `packages/web` | Website owners | `defineSite`, `serveAgent`, types `AgentSiteConfig`, `AgentSiteRoute` |
+| `agentkit-agent` | `packages/agent` | Agent builders | `fetchAgentTruth` |
 
-## Installation
+Both are written in TypeScript and compiled with `tsc` to `dist/`.
 
-```bash
-npm install agentkit-web agentkit-agent
-```
+## Website side – `agentkit-web`
 
-## Usage — Website side (agentkit-web)
-
-### Define canonical site truth
-
-```typescript
+```ts
 import { defineSite, serveAgent } from "agentkit-web";
 
 const site = defineSite({
-  site: "minimoir.com",
+  name: "minimoir.com",
   description: "Luxury minimalist silver jewellery",
-  endpoints: {
-    products: "/agent/products.json",
-    policies: "/agent/policies.json"
-  },
-  constraints: {
-    delivery_available: false
-  }
+  routes: [
+    { path: "/agent/products.json", name: "products", description: "Full product catalogue" },
+    { path: "/agent/policies.json", name: "policies", description: "Shipping and return policies" },
+  ],
+  capabilities: ["catalogue", "policies"],
 });
 
-export const GET = serveAgent(site);
+// serveAgent returns { GET } – a handler that responds with the config as JSON
+// (Content-Type: application/json, Access-Control-Allow-Origin: *).
+// Mount it at /.well-known/agent.json, e.g. in a Next.js route handler:
+export const { GET } = serveAgent(site);
 ```
 
-This exposes:
-`GET /.well-known/agent.json`
+Config shape:
 
-### Example response
+```ts
+interface AgentSiteRoute {
+  path: string;
+  name: string;
+  description: string;
+  params?: Record<string, string>;
+}
 
-```json
-{
-  "schema_version": "0.1",
-  "site": "minimoir.com",
-  "authority": "official",
-  "description": "Luxury minimalist silver jewellery",
-  "last_updated": "2026-01-12T12:00:00Z",
-  "endpoints": {
-    "products": "/agent/products.json",
-    "policies": "/agent/policies.json"
-  },
-  "constraints": {
-    "delivery_available": false
-  }
+interface AgentSiteConfig {
+  name: string;
+  description: string;
+  routes: AgentSiteRoute[];
+  capabilities?: string[];
 }
 ```
 
-## Usage — Agent side (agentkit-agent)
+## Agent side – `agentkit-agent`
 
-### Fetch canonical site truth
-
-```typescript
+```ts
 import { fetchAgentTruth } from "agentkit-agent";
 
 const truth = await fetchAgentTruth("https://minimoir.com");
 
-if (truth?.constraints.delivery_available === false) {
-  console.log("Delivery is currently unavailable.");
+if (truth) {
+  // use the structured data
+} else {
+  // no agent.json – fall back to search or scraping
 }
 ```
 
-### Recommended agent logic
-1. Fetch `/.well-known/agent.json`
-2. If present → trust structured truth
-3. If missing → fallback to search or scraping
+`fetchAgentTruth(baseUrl)`:
 
-## What agentkit is NOT
+1. Requests `GET {baseUrl}/.well-known/agent.json` with `Accept: application/json`.
+2. Returns `null` if the response isn't OK.
+3. Throws `Unsupported agent schema` unless the document has `"schema_version": "0.1"`.
+4. Otherwise returns the parsed JSON.
 
-* Not SEO
-* Not schema.org
-* Not a crawler
-* Not a search engine
-* Not a ranking signal
+> **Note:** the agent package expects a `schema_version` field, which `agentkit-web` doesn't add yet. Until the two are aligned, include `schema_version: "0.1"` in the object you serve.
 
-`agentkit` does not affect UI, page layout, or search rankings.
+## Development
+
+```bash
+git clone https://github.com/tirthchoksi72/AgentKit.git
+cd AgentKit
+npm install
+npm run build   # runs tsc in every workspace
+```
 
 ## Design principles
 
-* **Deterministic over probabilistic**
-* **Intent-based, not page-based**
-* **Minimal schema**
-* **Flat JSON**
-* **Zero UI coupling**
-* **Zero SEO coupling**
+- Deterministic over probabilistic
+- Minimal, flat JSON schema
+- No coupling to UI, page layout or SEO
 
-If a feature increases ambiguity, it does not belong here.
+## Roadmap
 
-## Who should use agentkit?
-
-**Website owners**
-* SaaS products
-* D2C brands
-* Developer documentation
-
-**Agent builders**
-* APIs and platforms
-* RAG pipelines
-* Autonomous agents
-* Enterprise assistants
-* Tool-using LLM systems
-
-## Why agents will prefer this
-
-* Fewer HTTP calls
-* Lower token usage
-* No HTML parsing
-* No SEO spam
-* Explicit constraints
-* Reduced hallucinations
-
-## Versioning
-
-* **0.x** — Schema evolving
-* **1.0.0** — Schema locked and stable
-
-Current version: **0.1**
-
-## Roadmap (intentionally small)
-
-* Validation helpers
-* Schema linting
-* Trust signatures
-* Change detection
-
-No crawling. No bloat.
-
-## Philosophy
-
-> The future web is not just human-readable or search-readable.
-> It must also be agent-readable.
-
-`agentkit` is a small but foundational step in that direction.
+- Align the web and agent schemas (`schema_version`)
+- Validation helpers and schema linting
+- Trust signatures
+- Change detection
 
 ## License
 
